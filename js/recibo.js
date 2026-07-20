@@ -56,10 +56,12 @@ export async function renderRecibo(view, pagamentoId) {
           )),
           el('tbody', {}, el('tr', {},
             el('td', {},
-              (matricula ? `Plano ${matricula.plano}` : 'Mensalidade') + (nomesTurmas ? ` — ${nomesTurmas}` : ''),
+              pag.descricao ||
+                ((matricula ? `Plano ${matricula.plano}` : 'Mensalidade') + (nomesTurmas ? ` — ${nomesTurmas}` : '')),
               participantes ? el('div', { style: 'font-size:.75rem; color:#5c7d81; margin-top:2px' }, 'Aluno(s): ' + participantes) : null),
             el('td', { style: 'text-transform:capitalize' },
-              pag.periodo ? `${fmtData(pag.periodo)} a ${fmtData(pag.periodoFim)}` : fmtMes(pag.competencia)),
+              pag.periodo ? `${fmtData(pag.periodo)} a ${fmtData(pag.periodoFim)}`
+                : pag.competencia ? fmtMes(pag.competencia) : fmtData(pag.data)),
             el('td', { style: 'font-weight:700' }, brl(pag.valor)),
           )),
         ),

@@ -9,6 +9,8 @@ import { renderProfessores, renderFichaProfessor } from './professores.js';
 import { renderTurmas } from './turmas.js';
 import { renderRenovacoes } from './matriculas.js';
 import { renderRecibo } from './recibo.js';
+import { renderReposicoes } from './presenca.js';
+import { renderRelatorio } from './relatorio.js';
 import { closeSheet } from './ui.js';
 import * as db from './db.js';
 
@@ -24,6 +26,8 @@ const routes = [
   { path: /^#\/turmas$/, tab: 'mais', title: 'Turmas', render: renderTurmas },
   { path: /^#\/renovacoes$/, tab: 'mais', title: 'Renovações', render: renderRenovacoes },
   { path: /^#\/ajustes$/, tab: 'mais', title: 'Ajustes', render: renderAjustes },
+  { path: /^#\/reposicoes$/, tab: 'mais', title: 'Reposições', render: renderReposicoes },
+  { path: /^#\/relatorio$/, tab: 'mais', title: 'Relatório', render: renderRelatorio },
   { path: /^#\/recibo\/(\w+)$/, tab: 'financeiro', title: 'Recibo', render: renderRecibo },
 ];
 

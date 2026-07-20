@@ -3,8 +3,9 @@
 import * as db from './db.js';
 import {
   el, openSheet, closeSheet, confirmSheet, toast,
-  brl, fmtData, fmtMes, hoje, iniciais, telHref, DIAS,
+  brl, parseValor, fmtData, fmtMes, hoje, iniciais, telHref, waLink, DIAS,
 } from './ui.js';
+import { frequenciaDoAluno } from './presenca.js';
 import {
   abrirFormMatricula, infoVigencia, renovarMatricula, cancelarMatricula,
   pausarMatricula, retomarMatricula, baixarLembrete, valorPeriodo, PLANOS,
@@ -47,10 +48,13 @@ export async function renderAlunos(view) {
           el('div', { class: 'li-title' }, a.nome),
           el('div', { class: 'li-sub' },
             a.status === 'inativo' ? 'Inativo' :
+            a.status === 'experimental' ? 'Aula experimental — converter?' :
             mats.length ? `${mats.length} matrícula${mats.length > 1 ? 's' : ''} ativa${mats.length > 1 ? 's' : ''}` :
             pausadas.length ? 'Matrícula pausada' : 'Sem matrícula ativa'),
         ),
-        vig ? el('div', { class: 'li-right' }, el('span', { class: 'badge ' + vig.cor }, vig.rotulo)) : null,
+        a.status === 'experimental'
+          ? el('div', { class: 'li-right' }, el('span', { class: 'badge neutral' }, 'Experimental'))
+          : vig ? el('div', { class: 'li-right' }, el('span', { class: 'badge ' + vig.cor }, vig.rotulo)) : null,
       ));
     }
   }
@@ -91,13 +95,22 @@ export function abrirFormAluno(aluno) {
     campo('nascimento', 'Data de nascimento', { type: 'date' }),
     campo('responsavel', 'Responsável', { placeholder: 'Nome do responsável' }),
     campo('telefone', 'Telefone / WhatsApp', { type: 'tel', placeholder: '(00) 00000-0000' }),
+    campo('contatoEmergencia', 'Contato de emergência', { placeholder: 'Nome e telefone' }),
+    campo('alergias', 'Alergias / observações de saúde', { placeholder: 'Ex.: alergia a amendoim' }),
+    el('div', { class: 'field' }, el('label', {}, 'Autoriza uso de imagem (fotos/redes sociais)?'),
+      f.autorizaImagem = el('select', {},
+        el('option', { value: '', selected: !a.autorizaImagem ? '' : null }, 'Não informado'),
+        el('option', { value: 'sim', selected: a.autorizaImagem === 'sim' ? '' : null }, 'Sim'),
+        el('option', { value: 'nao', selected: a.autorizaImagem === 'nao' ? '' : null }, 'Não'),
+      )),
     el('div', { class: 'field' }, el('label', {}, 'Observações'),
       f.observacoes = el('textarea', { rows: 2 }, a.observacoes || '')),
-    aluno ? el('div', { class: 'field' }, el('label', {}, 'Status'),
+    el('div', { class: 'field' }, el('label', {}, 'Status'),
       f.status = el('select', {},
         el('option', { value: 'ativo', selected: a.status === 'ativo' ? '' : null }, 'Ativo'),
+        el('option', { value: 'experimental', selected: a.status === 'experimental' ? '' : null }, 'Aula experimental'),
         el('option', { value: 'inativo', selected: a.status === 'inativo' ? '' : null }, 'Inativo'),
-      )) : null,
+      )),
     el('button', {
       class: 'btn mt',
       onclick: async () => {
@@ -108,6 +121,9 @@ export function abrirFormAluno(aluno) {
           nascimento: f.nascimento.value,
           responsavel: f.responsavel.value.trim(),
           telefone: f.telefone.value.trim(),
+          contatoEmergencia: f.contatoEmergencia.value.trim(),
+          alergias: f.alergias.value.trim(),
+          autorizaImagem: f.autorizaImagem.value,
           observacoes: f.observacoes.value.trim(),
           status: f.status ? f.status.value : a.status,
         });
@@ -131,9 +147,11 @@ export async function renderFichaAluno(view, id) {
   setTopbar(a.nome.split(' ')[0],
     el('button', { class: 'btn small secondary', onclick: () => abrirFormAluno(a) }, 'Editar'));
 
-  const [matriculas, turmas, pagamentos] = await Promise.all([
+  const [matriculas, turmas, pagamentos, presencas, cfg] = await Promise.all([
     db.all('matriculas'), db.all('turmas'), db.all('pagamentos'),
+    db.all('presencas'), db.getConfig(),
   ]);
+  const freq = frequenciaDoAluno(id, presencas);
   const minhas = matriculas.filter((m) => m.alunoId === id && m.status !== 'cancelada');
   const compartilhadas = matriculas.filter((m) =>
     (m.alunosExtras || []).includes(id) && m.status !== 'cancelada');
@@ -150,12 +168,17 @@ export async function renderFichaAluno(view, id) {
       el('div', { class: 'avatar', style: 'width:52px;height:52px;font-size:1.2rem' }, iniciais(a.nome)),
       el('div', {},
         el('div', { style: 'font-weight:700; font-size:1.05rem' }, a.nome),
-        el('span', { class: 'badge ' + (a.status === 'ativo' ? 'ok' : 'bad') }, a.status === 'ativo' ? 'Ativo' : 'Inativo')),
+        el('span', { class: 'badge ' + (a.status === 'ativo' ? 'ok' : a.status === 'experimental' ? 'neutral' : 'bad') },
+          a.status === 'ativo' ? 'Ativo' : a.status === 'experimental' ? 'Experimental' : 'Inativo')),
     ),
     linha('Nascimento', a.nascimento && fmtData(a.nascimento)),
     linha('Responsável', a.responsavel),
     linha('Telefone', a.telefone),
+    linha('Emergência', a.contatoEmergencia),
+    linha('Saúde/alergias', a.alergias),
+    linha('Uso de imagem', a.autorizaImagem === 'sim' ? 'Autorizado' : a.autorizaImagem === 'nao' ? 'NÃO autorizado' : null),
     linha('Cadastro', fmtData(a.criadoEm)),
+    freq.total ? linha('Frequência', `${freq.pct}% (${freq.presentes}/${freq.total} aulas)` + (freq.seguidas >= 2 ? ` · ${freq.seguidas} faltas seguidas ⚠️` : '')) : null,
     a.observacoes ? el('p', { class: 'muted mt' }, a.observacoes) : null,
     wa ? el('a', { href: wa, target: '_blank', class: 'btn secondary mt', style: 'text-decoration:none' }, '💬 WhatsApp') : null,
   ));
@@ -192,8 +215,39 @@ export async function renderFichaAluno(view, id) {
       el('div', { class: 'li-right' }, el('span', { class: 'badge ' + vig.cor }, vig.rotulo)),
     ));
   }
-  cardMat.append(el('button', { class: 'btn mt', onclick: () => abrirFormMatricula(a) }, '+ Nova matrícula'));
+  cardMat.append(
+    el('button', { class: 'btn mt', onclick: () => abrirFormMatricula(a) }, '+ Nova matrícula'),
+    el('button', { class: 'btn secondary mt', onclick: () => sheetNovaAvulsa() }, '+ Cobrança avulsa'),
+  );
   view.append(cardMat);
+
+  // Cobrança avulsa: taxa de matrícula, material, figurino, apresentação…
+  function sheetNovaAvulsa() {
+    const descInput = el('input', { placeholder: 'Ex.: Taxa de material, figurino…' });
+    const valorInput = el('input', { inputmode: 'decimal', placeholder: '0,00' });
+    const vencInput = el('input', { type: 'date', value: hoje() });
+    openSheet('Cobrança avulsa — ' + a.nome.split(' ')[0],
+      el('div', { class: 'field' }, el('label', {}, 'Descrição *'), descInput),
+      el('div', { class: 'field-row' },
+        el('div', { class: 'field' }, el('label', {}, 'Valor (R$) *'), valorInput),
+        el('div', { class: 'field' }, el('label', {}, 'Vencimento'), vencInput),
+      ),
+      el('button', {
+        class: 'btn mt',
+        onclick: async () => {
+          if (!descInput.value.trim()) { toast('Informe a descrição'); return; }
+          const valor = parseValor(valorInput.value);
+          if (!valor) { toast('Informe o valor'); return; }
+          await db.put('avulsas', {
+            alunoId: a.id, descricao: descInput.value.trim(),
+            valor, vencimento: vencInput.value || hoje(),
+          });
+          closeSheet();
+          toast('Cobrança criada — está no Financeiro ✓');
+        },
+      }, 'Criar cobrança'),
+    );
+  }
 
   function sheetMatricula(m, nomes) {
     const vig = infoVigencia(m);
@@ -234,18 +288,33 @@ export async function renderFichaAluno(view, id) {
       }, pausada ? '▶️ Retomar matrícula' : '⏸ Pausar matrícula'),
       el('button', {
         class: 'btn secondary mt', onclick: async () => {
-          const cfg = await db.getConfig();
           await baixarLembrete(m, a.nome, cfg.avisoDias ?? 7);
         },
       }, '🔔 Lembrete no calendário'),
+      (() => {
+        const wa = waLink(a.telefone,
+          `Olá${a.responsavel ? ', ' + a.responsavel : ''}! 😊 A rematrícula de ${a.nome.split(' ')[0]} (plano ${m.plano}) vence dia ${fmtData(m.vigenciaFim)} — valor de ${brl(valorPeriodo(m))}. Vamos garantir a vaga? — ${cfg.escolaNome}`);
+        return wa ? el('a', { href: wa, target: '_blank', class: 'btn secondary mt', style: 'text-decoration:none' }, '💬 Avisar renovação') : null;
+      })(),
       el('button', {
-        class: 'btn danger mt', onclick: async () => {
+        class: 'btn danger mt', onclick: () => {
           closeSheet();
-          if (await confirmSheet('Cancelar esta matrícula? O aluno sai das turmas e as cobranças param.', { danger: true, okLabel: 'Cancelar matrícula' })) {
-            await cancelarMatricula(m);
-            toast('Matrícula cancelada');
-            window.dispatchEvent(new HashChangeEvent('hashchange'));
-          }
+          const motivoInput = el('input', { placeholder: 'Ex.: mudança, horário, financeiro…' });
+          openSheet('Cancelar matrícula',
+            el('p', { class: 'muted' }, 'O aluno sai das turmas e as cobranças param. Qual o motivo? (ajuda no relatório de evasão)'),
+            el('div', { class: 'field', style: 'margin-top:12px' }, el('label', {}, 'Motivo'), motivoInput),
+            el('button', {
+              class: 'btn danger mt',
+              onclick: async () => {
+                m.motivoCancelamento = motivoInput.value.trim() || 'Não informado';
+                await cancelarMatricula(m);
+                closeSheet();
+                toast('Matrícula cancelada');
+                window.dispatchEvent(new HashChangeEvent('hashchange'));
+              },
+            }, 'Confirmar cancelamento'),
+            el('button', { class: 'btn secondary mt', onclick: closeSheet }, 'Voltar'),
+          );
         },
       }, 'Cancelar matrícula'),
     );
@@ -258,7 +327,8 @@ export async function renderFichaAluno(view, id) {
     cardPag.append(el('div', { class: 'list-item', onclick: () => location.hash = '#/recibo/' + p.id },
       el('div', { class: 'li-main' },
         el('div', { class: 'li-title' },
-          p.periodo ? `${fmtData(p.periodo)} – ${fmtData(p.periodoFim)}` : fmtMes(p.competencia)),
+          p.periodo ? `${fmtData(p.periodo)} – ${fmtData(p.periodoFim)}`
+            : p.competencia ? fmtMes(p.competencia) : (p.descricao || 'Avulso')),
         el('div', { class: 'li-sub' }, `${fmtData(p.data)} · ${p.forma || ''}`)),
       el('div', { class: 'li-right', style: 'font-weight:700; color:var(--ok)' }, brl(p.valor)),
     ));

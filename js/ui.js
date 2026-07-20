@@ -125,6 +125,20 @@ export function telHref(tel) {
   return digits ? 'https://wa.me/55' + digits : null;
 }
 
+// Link de WhatsApp com mensagem pronta.
+export function waLink(tel, msg) {
+  const base = telHref(tel);
+  return base ? base + '?text=' + encodeURIComponent(msg) : null;
+}
+
+// Data (YYYY-MM-DD) da ocorrência de um dia da semana (0-6) na semana atual.
+export function dataDoDiaNaSemana(diaSemana) {
+  const agora = new Date();
+  const delta = diaSemana - agora.getDay();
+  const d = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + delta);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 // Ocorrências de um dia da semana (0-6) dentro de um mês 'YYYY-MM'.
 export function ocorrenciasNoMes(comp, diaSemana) {
   const [y, m] = comp.split('-').map(Number);

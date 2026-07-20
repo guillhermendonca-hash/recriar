@@ -2,7 +2,7 @@
 // Stores: alunos, professores, turmas, matriculas, pagamentos, despesas, config.
 
 const DB_NAME = 'recriar';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise = null;
 
@@ -24,6 +24,11 @@ function open() {
       mk('pagamentos');
       mk('despesas');
       mk('config');
+      mk('presencas');       // chamada por turma+data
+      mk('reposicoes');      // reposições de faltas justificadas
+      mk('avulsas');         // cobranças avulsas e aulas avulsas
+      mk('despesasFixas');   // contas recorrentes do mês
+      mk('espera');          // lista de espera por turma
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -102,7 +107,8 @@ export async function saveConfig(cfg) {
   return put('config', cfg);
 }
 
-export const STORES = ['alunos', 'professores', 'turmas', 'matriculas', 'pagamentos', 'despesas', 'config'];
+export const STORES = ['alunos', 'professores', 'turmas', 'matriculas', 'pagamentos', 'despesas',
+  'presencas', 'reposicoes', 'avulsas', 'despesasFixas', 'espera', 'config'];
 
 // ---------- Migrações de dados (rodam no boot; são idempotentes) ----------
 

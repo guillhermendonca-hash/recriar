@@ -1,10 +1,11 @@
 // Agenda: visão semanal (aulas por dia) e visão mensal (calendário com renovações).
 
 import * as db from './db.js';
-import { el, openSheet, DIAS, DIAS_LONGO, iniciais, mesAtual, fmtMes, fmtData, hoje } from './ui.js';
+import { el, openSheet, closeSheet, DIAS, DIAS_LONGO, iniciais, mesAtual, fmtMes, fmtData, hoje, dataDoDiaNaSemana } from './ui.js';
 import { setTopbar } from './app.js';
 import { abrirFormTurma, nomesProfs } from './turmas.js';
 import { periodosProjetados } from './matriculas.js';
+import { abrirChamada, abrirAulaAvulsa } from './presenca.js';
 
 export async function renderAgenda(view) {
   setTopbar('Agenda');
@@ -100,9 +101,19 @@ export async function renderAgenda(view) {
 
   function sheetTurma(t, hora, insc) {
     const nomes = nomesProfs(t, profs);
+    const dataAula = dataDoDiaNaSemana(diaSel);
     openSheet(`${t.nome} · ${DIAS[diaSel]} ${hora}`,
       nomes ? el('p', { class: 'muted' }, 'Professoras: ' + nomes) : null,
-      el('h2', { style: 'font-size:.8rem; text-transform:uppercase; color:var(--text-2); margin:12px 0 6px' },
+      el('p', { class: 'muted' }, 'Aula desta semana: ' + fmtData(dataAula)),
+      el('button', {
+        class: 'btn mt',
+        onclick: () => { closeSheet(); abrirChamada(t, dataAula, () => window.dispatchEvent(new HashChangeEvent('hashchange'))); },
+      }, '📋 Fazer chamada'),
+      el('button', {
+        class: 'btn secondary mt',
+        onclick: () => { closeSheet(); abrirAulaAvulsa(t, dataAula); },
+      }, '➕ Aula avulsa'),
+      el('h2', { style: 'font-size:.8rem; text-transform:uppercase; color:var(--text-2); margin:14px 0 6px' },
         `Alunos (${insc.length}${t.capacidade ? '/' + t.capacidade : ''})`),
       insc.length
         ? insc.map((a) => el('div', { class: 'list-item', onclick: () => location.hash = '#/alunos/' + a.id },

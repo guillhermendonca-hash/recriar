@@ -3,7 +3,7 @@
 import * as db from './db.js';
 import {
   el, openSheet, closeSheet, confirmSheet, toast,
-  brl, parseValor, DIAS, DIAS_LONGO,
+  brl, parseValor, DIAS, DIAS_LONGO, waLink,
 } from './ui.js';
 import { setTopbar } from './app.js';
 
@@ -26,8 +26,8 @@ export async function ocupacao(turmaId, matriculas) {
 
 export async function renderTurmas(view) {
   setTopbar('Turmas');
-  const [turmas, profs, matriculas] = await Promise.all([
-    db.all('turmas'), db.all('professores'), db.all('matriculas'),
+  const [turmas, profs, matriculas, espera] = await Promise.all([
+    db.all('turmas'), db.all('professores'), db.all('matriculas'), db.all('espera'),
   ]);
   turmas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 
@@ -55,9 +55,64 @@ export async function renderTurmas(view) {
     return card;
   };
 
+  // ---- Lista de espera ----
+  const cardEspera = el('div', { class: 'card' }, el('h2', {}, 'Lista de espera'));
+  if (!espera.length) cardEspera.append(el('p', { class: 'muted' }, 'Ninguém na espera.'));
+  for (const e of espera.sort((a, b) => (a.criadoEm || '').localeCompare(b.criadoEm || ''))) {
+    const t = turmas.find((x) => x.id === e.turmaId);
+    const n = t ? matriculas.filter((m) => m.status === 'ativa' && (m.turmaIds || []).includes(t.id))
+      .reduce((s, m) => s + 1 + (m.alunosExtras || []).length, 0) : 0;
+    const temVaga = t && t.tipo !== 'individual' && t.capacidade && n < t.capacidade;
+    const wa = waLink(e.telefone,
+      `Olá, ${e.nome}! 😊 Abriu uma vaga na turma ${t ? t.nome : ''} aqui na escola. Quer garantir? — Recriar`);
+    cardEspera.append(el('div', { class: 'list-item' },
+      el('div', { class: 'li-main' },
+        el('div', { class: 'li-title' }, e.nome),
+        el('div', { class: 'li-sub' }, [(t || {}).nome, e.telefone, e.obs].filter(Boolean).join(' · '))),
+      el('div', { class: 'li-right', style: 'display:flex; gap:6px; align-items:center' },
+        temVaga ? el('span', { class: 'badge ok' }, 'Tem vaga!') : null,
+        wa ? el('a', { href: wa, target: '_blank', class: 'chip', style: 'text-decoration:none' }, '💬') : null,
+        el('button', {
+          class: 'chip', onclick: async () => {
+            await db.del('espera', e.id);
+            window.dispatchEvent(new HashChangeEvent('hashchange'));
+          },
+        }, '✕')),
+    ));
+  }
+  cardEspera.append(el('button', { class: 'btn secondary mt', onclick: sheetEspera }, '+ Adicionar à espera'));
+
+  function sheetEspera() {
+    const nomeInput = el('input', { placeholder: 'Nome do interessado' });
+    const telInput = el('input', { type: 'tel', placeholder: '(00) 00000-0000' });
+    const obsInput = el('input', { placeholder: 'Ex.: prefere sábado de manhã' });
+    const turmaSel = el('select', {}, turmas.map((t) => el('option', { value: t.id }, t.nome)));
+    openSheet('Adicionar à lista de espera',
+      el('div', { class: 'field' }, el('label', {}, 'Nome *'), nomeInput),
+      el('div', { class: 'field' }, el('label', {}, 'Telefone / WhatsApp'), telInput),
+      el('div', { class: 'field' }, el('label', {}, 'Turma de interesse'), turmaSel),
+      el('div', { class: 'field' }, el('label', {}, 'Observação'), obsInput),
+      el('button', {
+        class: 'btn mt',
+        onclick: async () => {
+          if (!nomeInput.value.trim()) { toast('Informe o nome'); return; }
+          await db.put('espera', {
+            nome: nomeInput.value.trim(), telefone: telInput.value.trim(),
+            turmaId: turmaSel.value, obs: obsInput.value.trim(),
+            criadoEm: new Date().toISOString().slice(0, 10),
+          });
+          closeSheet();
+          toast('Adicionado à espera ✓');
+          window.dispatchEvent(new HashChangeEvent('hashchange'));
+        },
+      }, 'Salvar'),
+    );
+  }
+
   view.append(
     monta('Turmas em grupo', grupos, 'Nenhuma turma em grupo.'),
     monta('Aulas individuais', individuais, 'Nenhuma aula individual.'),
+    cardEspera,
     el('button', { class: 'fab', onclick: () => abrirFormTurma() }, '+'),
   );
 }

@@ -4,7 +4,7 @@
 import * as db from './db.js';
 import {
   el, openSheet, closeSheet, confirmSheet, toast,
-  brl, parseValor, hoje, mesAtual, fmtData, fmtMes, iniciais,
+  brl, parseValor, hoje, mesAtual, fmtData, fmtMes, iniciais, waLink,
 } from './ui.js';
 import { setTopbar } from './app.js';
 import { valorDevidoNoMes } from './professores.js';
@@ -57,6 +57,11 @@ export function cobrancasDoMes(comp, matriculas, pagamentos) {
   return out;
 }
 
+// Avulsas em aberto (sem pagamento), para alertas e totais.
+export function avulsasPendentes(avulsas) {
+  return avulsas.filter((av) => !av.pagamentoId);
+}
+
 // Todas as cobranças em aberto até hoje, de qualquer mês (para alertas).
 export function cobrancasPendentes(matriculas, pagamentos) {
   const out = [];
@@ -76,9 +81,10 @@ export function cobrancasPendentes(matriculas, pagamentos) {
 
 export async function renderFinanceiro(view) {
   setTopbar('Financeiro');
-  const [matriculas, alunos, pagamentos, despesas, profs, turmas] = await Promise.all([
+  const [matriculas, alunos, pagamentos, despesas, profs, turmas, avulsas, fixas, cfg] = await Promise.all([
     db.all('matriculas'), db.all('alunos'), db.all('pagamentos'), db.all('despesas'),
-    db.all('professores'), db.all('turmas'),
+    db.all('professores'), db.all('turmas'), db.all('avulsas'), db.all('despesasFixas'),
+    db.getConfig(),
   ]);
 
   let comp = mesAtual();
@@ -93,7 +99,9 @@ export async function renderFinanceiro(view) {
     const recebido = pagamentos
       .filter((p) => (p.data || '').slice(0, 7) === comp)
       .reduce((s, p) => s + p.valor, 0);
-    const aReceber = cobr.filter((c) => c.status !== 'pago').reduce((s, c) => s + c.total, 0);
+    const avMes = avulsas.filter((av) => (av.vencimento || '').slice(0, 7) === comp);
+    const aReceber = cobr.filter((c) => c.status !== 'pago').reduce((s, c) => s + c.total, 0) +
+      avMes.filter((av) => !av.pagamentoId).reduce((s, av) => s + av.valor, 0);
     const despMes = despesas.filter((d) => (d.competencia || (d.data || '').slice(0, 7)) === comp);
     const totalDesp = despMes.reduce((s, d) => s + d.valor, 0);
     const resultado = recebido - totalDesp;
@@ -128,9 +136,175 @@ export async function renderFinanceiro(view) {
     );
 
     conteudo.innerHTML = '';
-    if (aba === 'cobrancas') pintaCobrancas(cobr);
-    else if (aba === 'despesas') pintaDespesas(despMes);
+    if (aba === 'cobrancas') { pintaCobrancas(cobr); pintaAvulsas(avMes); }
+    else if (aba === 'despesas') { pintaFixas(despMes); pintaDespesas(despMes); }
     else pintaProfessores(despMes);
+  }
+
+  // ---- Cobranças avulsas (taxas, materiais, aulas avulsas) ----
+  function pintaAvulsas(avMes) {
+    const antigasAv = avulsas.filter((av) => !av.pagamentoId && (av.vencimento || '').slice(0, 7) < comp);
+    if (!avMes.length && !antigasAv.length) return;
+    const card = el('div', { class: 'card' }, el('h2', {}, 'Cobranças avulsas'));
+    for (const av of [...antigasAv, ...avMes].sort((a, b) => (a.vencimento || '').localeCompare(b.vencimento || ''))) {
+      const aluno = alunos.find((a) => a.id === av.alunoId) || { nome: '?' };
+      const pago = !!av.pagamentoId;
+      const atrasada = !pago && av.vencimento < hoje();
+      card.append(el('div', { class: 'list-item', onclick: () => sheetAvulsa(av, aluno) },
+        el('div', { class: 'avatar' }, iniciais(aluno.nome)),
+        el('div', { class: 'li-main' },
+          el('div', { class: 'li-title' }, aluno.nome),
+          el('div', { class: 'li-sub' }, `${av.descricao} · ${brl(av.valor)}`)),
+        el('div', { class: 'li-right' },
+          el('span', { class: 'badge ' + (pago ? 'ok' : atrasada ? 'bad' : 'warn') },
+            pago ? 'Pago' : atrasada ? 'Atrasado' : 'Pendente')),
+      ));
+    }
+    conteudo.append(card);
+  }
+
+  function sheetAvulsa(av, aluno) {
+    if (av.pagamentoId) {
+      openSheet(aluno.nome,
+        el('p', { class: 'muted' }, `${av.descricao} — ${brl(av.valor)} (pago)`),
+        el('button', { class: 'btn mt', onclick: () => { closeSheet(); location.hash = '#/recibo/' + av.pagamentoId; } }, '🧾 Ver recibo'),
+      );
+      return;
+    }
+    const valorInput = el('input', { inputmode: 'decimal', value: av.valor.toFixed(2).replace('.', ',') });
+    const dataInput = el('input', { type: 'date', value: hoje() });
+    let forma = 'Pix';
+    const segForma = el('div', { class: 'seg' },
+      FORMAS.map((ff) => el('button', {
+        class: ff === forma ? 'active' : '',
+        onclick: (e) => {
+          forma = ff;
+          segForma.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+          e.target.classList.add('active');
+        },
+      }, ff)));
+    const wa = waLink(aluno.telefone,
+      `Olá${aluno.responsavel ? ', ' + aluno.responsavel : ''}! 😊 Lembrando: ${av.descricao} — ${brl(av.valor)}, vencimento ${fmtData(av.vencimento)}. Qualquer dúvida estou à disposição! — ${cfg.escolaNome}`);
+    openSheet('Receber — ' + aluno.nome.split(' ')[0],
+      el('p', { class: 'muted', style: 'margin-bottom:12px' }, av.descricao),
+      el('div', { class: 'field-row' },
+        el('div', { class: 'field' }, el('label', {}, 'Valor (R$)'), valorInput),
+        el('div', { class: 'field' }, el('label', {}, 'Data'), dataInput),
+      ),
+      el('div', { class: 'field' }, el('label', {}, 'Forma de pagamento'), segForma),
+      el('button', {
+        class: 'btn mt',
+        onclick: async () => {
+          const valor = parseValor(valorInput.value);
+          if (!valor) { toast('Informe o valor'); return; }
+          const pag = await db.put('pagamentos', {
+            avulsaId: av.id, alunoId: av.alunoId, descricao: av.descricao,
+            valor, data: dataInput.value || hoje(), forma,
+          });
+          av.pagamentoId = pag.id;
+          av.valor = valor;
+          await db.put('avulsas', av);
+          pagamentos.push(pag);
+          closeSheet();
+          toast('Pagamento registrado ✓');
+          pinta();
+        },
+      }, '✓ Confirmar recebimento'),
+      wa ? el('a', { href: wa, target: '_blank', class: 'btn secondary mt', style: 'text-decoration:none' }, '💬 Cobrar no WhatsApp') : null,
+      el('button', {
+        class: 'btn danger mt',
+        onclick: async () => {
+          closeSheet();
+          if (await confirmSheet('Excluir esta cobrança avulsa?', { danger: true, okLabel: 'Excluir' })) {
+            await db.del('avulsas', av.id);
+            avulsas.splice(avulsas.indexOf(av), 1);
+            toast('Cobrança excluída');
+            pinta();
+          }
+        },
+      }, 'Excluir cobrança'),
+    );
+  }
+
+  // ---- Contas fixas do mês (aluguel, contas…) ----
+  function pintaFixas(despMes) {
+    const card = el('div', { class: 'card' }, el('h2', {}, 'Contas fixas do mês'));
+    if (!fixas.length) {
+      card.append(el('p', { class: 'muted' }, 'Nenhuma conta fixa cadastrada.'));
+    }
+    for (const f of fixas.sort((a, b) => (a.diaVencimento || 0) - (b.diaVencimento || 0))) {
+      const lancada = despMes.find((d) => d.fixaId === f.id);
+      const vencida = !lancada && parseInt(hoje().slice(8, 10), 10) > (f.diaVencimento || 31);
+      card.append(el('div', { class: 'list-item', onclick: () => sheetFixa(f) },
+        el('div', { class: 'li-main' },
+          el('div', { class: 'li-title' }, f.descricao),
+          el('div', { class: 'li-sub' }, `${f.categoria} · vence dia ${f.diaVencimento} · ${brl(f.valor)}`)),
+        el('div', { class: 'li-right' },
+          lancada
+            ? el('span', { class: 'badge ok' }, 'Paga')
+            : el('button', {
+                class: 'btn small ' + (vencida ? 'danger' : 'secondary'),
+                onclick: async (e) => {
+                  e.stopPropagation();
+                  const desp = await db.put('despesas', {
+                    descricao: f.descricao, categoria: f.categoria, valor: f.valor,
+                    data: hoje(), competencia: comp, fixaId: f.id,
+                  });
+                  despesas.push(desp);
+                  toast(f.descricao + ' lançada ✓');
+                  pinta();
+                },
+              }, vencida ? 'Vencida — pagar' : 'Pagar')),
+      ));
+    }
+    card.append(el('button', { class: 'btn secondary mt', onclick: () => sheetFixa() }, '+ Conta fixa'));
+    conteudo.append(card);
+  }
+
+  function sheetFixa(fixa) {
+    const f = fixa || { categoria: 'Aluguel', diaVencimento: 5 };
+    const descInput = el('input', { value: f.descricao || '', placeholder: 'Ex.: Aluguel do salão' });
+    const valorInput = el('input', { inputmode: 'decimal', placeholder: '0,00', value: f.valor ? String(f.valor).replace('.', ',') : '' });
+    const diaInput = el('input', { type: 'number', inputmode: 'numeric', min: 1, max: 31, value: f.diaVencimento || 5 });
+    const catSel = el('select', {}, CATEGORIAS.map((cc) =>
+      el('option', { value: cc, selected: cc === f.categoria ? '' : null }, cc)));
+    openSheet(fixa ? 'Editar conta fixa' : 'Nova conta fixa',
+      el('p', { class: 'muted', style: 'margin-bottom:10px' }, 'Aparece todo mês na lista para você marcar como paga.'),
+      el('div', { class: 'field' }, el('label', {}, 'Descrição *'), descInput),
+      el('div', { class: 'field-row' },
+        el('div', { class: 'field' }, el('label', {}, 'Valor (R$) *'), valorInput),
+        el('div', { class: 'field' }, el('label', {}, 'Dia do vencimento'), diaInput),
+      ),
+      el('div', { class: 'field' }, el('label', {}, 'Categoria'), catSel),
+      el('button', {
+        class: 'btn mt',
+        onclick: async () => {
+          if (!descInput.value.trim()) { toast('Informe a descrição'); return; }
+          const valor = parseValor(valorInput.value);
+          if (!valor) { toast('Informe o valor'); return; }
+          Object.assign(f, {
+            descricao: descInput.value.trim(), valor,
+            diaVencimento: parseInt(diaInput.value, 10) || 5, categoria: catSel.value,
+          });
+          const salva = await db.put('despesasFixas', f);
+          if (!fixa) fixas.push(salva);
+          closeSheet();
+          toast('Conta fixa salva ✓');
+          pinta();
+        },
+      }, 'Salvar'),
+      fixa ? el('button', {
+        class: 'btn danger mt',
+        onclick: async () => {
+          closeSheet();
+          if (await confirmSheet('Excluir esta conta fixa? (despesas já lançadas não são apagadas)', { danger: true, okLabel: 'Excluir' })) {
+            await db.del('despesasFixas', f.id);
+            fixas.splice(fixas.indexOf(f), 1);
+            pinta();
+          }
+        },
+      }, 'Excluir') : null,
+    );
   }
 
   // ---- Cobranças (uma por período que inicia no mês) ----
@@ -220,6 +394,8 @@ export async function renderFinanceiro(view) {
         },
       }, ff)));
 
+    const waCobranca = waLink(aluno.telefone,
+      `Olá${aluno.responsavel ? ', ' + aluno.responsavel : ''}! 😊 Lembrando: a ${c.matricula.plano === 'mensal' ? 'mensalidade' : 'parcela do plano ' + c.matricula.plano} de ${aluno.nome.split(' ')[0]} no valor de ${brl(c.total)} ${c.periodo.inicio < hoje() ? 'venceu' : 'vence'} dia ${fmtData(c.periodo.inicio)}. Qualquer dúvida estou à disposição! — ${cfg.escolaNome}`);
     openSheet('Receber de ' + aluno.nome.split(' ')[0],
       el('p', { class: 'muted', style: 'margin-bottom:12px' },
         `Plano ${c.matricula.plano} — período de ${fmtData(per.inicio)} a ${fmtData(per.fim)}`),
@@ -249,6 +425,7 @@ export async function renderFinanceiro(view) {
           pinta();
         },
       }, '✓ Confirmar recebimento'),
+      waCobranca ? el('a', { href: waCobranca, target: '_blank', class: 'btn secondary mt', style: 'text-decoration:none' }, '💬 Cobrar no WhatsApp') : null,
     );
   }
 

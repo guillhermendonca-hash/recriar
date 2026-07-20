@@ -1,7 +1,7 @@
 // Service worker: cache-first para o app funcionar offline.
 // Ao publicar uma nova versão, incremente CACHE para forçar a atualização.
 
-const CACHE = 'recriar-v8';
+const CACHE = 'recriar-v9';
 const ARQUIVOS = [
   './',
   './index.html',
@@ -20,6 +20,8 @@ const ARQUIVOS = [
   './js/dashboard.js',
   './js/mais.js',
   './js/backup.js',
+  './js/presenca.js',
+  './js/relatorio.js',
   './icons/logo.png',
   './icons/icon-180.png',
   './icons/icon-192.png',

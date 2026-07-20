@@ -8,6 +8,9 @@ export async function exportarBackup() {
   for (const store of db.STORES) {
     dados[store] = await db.all(store);
   }
+  const cfg = await db.getConfig();
+  cfg.ultimoBackup = hoje();
+  await db.saveConfig(cfg);
   const blob = new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' });
   const nome = `recriar-backup-${hoje()}.json`;
 

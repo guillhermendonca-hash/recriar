@@ -18,8 +18,10 @@ export async function renderMais(view) {
   view.append(
     el('div', { class: 'card' },
       item('🎨', 'Professores', 'Auxiliares, turnos e pagamentos', '#/professores'),
-      item('💃', 'Turmas', 'Modalidades, horários e vagas', '#/turmas'),
+      item('💃', 'Turmas', 'Modalidades, horários, vagas e espera', '#/turmas'),
       item('🔄', 'Renovações', 'Vencimentos das matrículas', '#/renovacoes'),
+      item('🔁', 'Reposições', 'Faltas justificadas a repor', '#/reposicoes'),
+      item('📊', 'Relatório', 'Gráficos, indicadores e evasão', '#/relatorio'),
     ),
     el('div', { class: 'card' },
       item('🏫', 'Dados da escola', 'Nome, endereço e descontos', '#/ajustes'),
