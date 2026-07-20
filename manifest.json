@@ -1,0 +1,16 @@
+{
+  "name": "Recriar — Aulas de Artes Visuais",
+  "short_name": "Recriar",
+  "description": "Gestão de matrículas, horários e finanças da escola de artes Recriar",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#eef8f9",
+  "theme_color": "#05a4af",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
